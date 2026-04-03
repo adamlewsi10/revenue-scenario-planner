@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Siloy Revenue Scenario Planner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone@7.24.0/babel.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=Playfair+Display:wght@300;400;700;900&display=swap" rel="stylesheet"/>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            sy: { yellow:'#FEF5AC', blue:'#DAEAFF', green:'#EAFDD6', beige:'#ECECE7', black:'#010103' },
+            coral: '#F4845F', gbar: '#7BC47F',
+          },
+          fontFamily: { display:['Playfair Display','serif'], body:['Outfit','sans-serif'] },
+        }
+      }
+    }
+  </script>
+  <style>
+    body { font-family: 'Outfit', sans-serif; background: #FFFFFF; }
+    h1,h2,h3,.font-display { font-family: 'Playfair Display', serif; }
+    input[type="range"] { -webkit-appearance:none; width:100%; height:6px; border-radius:3px; background:#ECECE7; outline:none; }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance:none; width:22px; height:22px; border-radius:50%; background:#010103; cursor:pointer; border:3px solid #FEF5AC; box-shadow:0 1px 4px rgba(0,0,0,.2); }
+    input[type="range"]::-moz-range-thumb { width:22px; height:22px; border-radius:50%; background:#010103; cursor:pointer; border:3px solid #FEF5AC; }
+    @keyframes flashG { 0%{background:rgba(234,253,214,.4)} 100%{background:transparent} }
+    @keyframes flashR { 0%{background:rgba(244,132,95,.2)} 100%{background:transparent} }
+    .flash-g { animation:flashG .6s ease-out; } .flash-r { animation:flashR .6s ease-out; }
+    .fade-sec { opacity:0; transform:translateY(24px); transition:opacity .7s ease, transform .7s ease; }
+    .fade-sec.visible { opacity:1; transform:translateY(0); }
+    .tip-t:hover .tip-b { opacity:1; visibility:visible; }
+    .tip-b { opacity:0; visibility:hidden; transition:all .15s; }
+    .cat-pill { transition: all .15s; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef,useMemo,useCallback} = React;
+
+/* ═══════════════════════════════════════════
+   CONSTANTS
+   ═══════════════════════════════════════════ */
+const WEEKS=47, HPW=37.5, AVAIL=WEEKS*HPW; // 1762.5
+const SHEET_URL='https://docs.google.com/spreadsheets/d/1nBi9o3MMSV_7K8eT20zxJF3woxGxOPC6/export?format=csv&gid=0';
+
+const RATE_BANDS=[
+  {min:0,max:50,label:'\u00a30-50'},{min:50,max:100,label:'\u00a350-100'},
+  {min:100,max:150,label:'\u00a3100-150'},{min:150,max:200,label:'\u00a3150-200'},
+  {min:200,max:250,label:'\u00a3200-250'},{min:250,max:300,label:'\u00a3250-300'},
+  {min:300,max:Infinity,label:'\u00a3300+'},
+];
+
+const CAT_COLORS = {
+  'Custom Implementation':'#DAEAFF','Multi Hub Onboarding':'#FEF5AC',
+  'Bank of Hours':'#EAFDD6','Training':'#F4845F','Retainer':'#ECECE7',
+  'PSO':'#B8D4E3','Implementation':'#DAEAFF','Other':'#D4D4D4',
+};
+
+/* ═══════════════════════════════════════════
+   SAMPLE / FALLBACK DATA
+   ═══════════════════════════════════════════ */
+const SAMPLE=[
+  {id:1,name:"Acme Corp CRM Implementation",company:"Acme Corp",category:"Custom Implementation",type:"Project",budget:45000,budgetSource:"Teamwork",billableHours:228.5,status:"confirmed"},
+  {id:2,name:"BrightWave Onboarding Hub",company:"BrightWave",category:"Multi Hub Onboarding",type:"Project",budget:32000,budgetSource:"HubSpot",billableHours:195,status:"confirmed"},
+  {id:3,name:"Cascade Monthly Retainer",company:"Cascade Ltd",category:"Retainer",type:"Retainer",budget:60000,budgetSource:"Teamwork",billableHours:312.5,status:"confirmed"},
+  {id:4,name:"Drift Analytics Migration",company:"Drift Analytics",category:"Custom Implementation",type:"Project",budget:18500,budgetSource:"Teamwork",billableHours:112,status:"confirmed"},
+  {id:5,name:"EcoTech Sales Hub Setup",company:"EcoTech",category:"Multi Hub Onboarding",type:"Project",budget:28000,budgetSource:"HubSpot",billableHours:148,status:"confirmed"},
+  {id:6,name:"Finsbury Bank of Hours",company:"Finsbury Group",category:"Bank of Hours",type:"Bank of Hours",budget:15000,budgetSource:"Teamwork",billableHours:82.5,status:"confirmed"},
+  {id:7,name:"GreenLeaf Training Programme",company:"GreenLeaf",category:"Training",type:"Project",budget:8500,budgetSource:"Teamwork",billableHours:52,status:"confirmed"},
+  {id:8,name:"Horizon Quarterly Retainer",company:"Horizon Media",category:"Retainer",type:"Retainer",budget:45000,budgetSource:"Teamwork",billableHours:265,status:"confirmed"},
+  {id:9,name:"InnoVate API Integration",company:"InnoVate",category:"Custom Implementation",type:"Project",budget:22000,budgetSource:"HubSpot",billableHours:135.5,status:"confirmed"},
+  {id:10,name:"JetStream Marketing Hub",company:"JetStream",category:"Multi Hub Onboarding",type:"Project",budget:35000,budgetSource:"Teamwork",billableHours:198,status:"confirmed"},
+  {id:11,name:"Keystone Service Hub Build",company:"Keystone Partners",category:"Custom Implementation",type:"Project",budget:41000,budgetSource:"Teamwork",billableHours:220,status:"confirmed"},
+  {id:12,name:"Lumen CMS Migration",company:"Lumen Digital",category:"Custom Implementation",type:"Project",budget:19500,budgetSource:"HubSpot",billableHours:118,status:"confirmed"},
+  {id:13,name:"Meridian Reporting Setup",company:"Meridian Corp",category:"Custom Implementation",type:"Project",budget:12000,budgetSource:"Recovered",billableHours:78,status:"recovered"},
+  {id:14,name:"NexGen Training Workshops",company:"NexGen Solutions",category:"Training",type:"Project",budget:6500,budgetSource:"Recovered",billableHours:38,status:"recovered"},
+  {id:15,name:"Optima Bank of Hours Q1",company:"Optima",category:"Bank of Hours",type:"Bank of Hours",budget:20000,budgetSource:"Teamwork",billableHours:105,status:"confirmed"},
+  {id:16,name:"PrimeData CRM Audit",company:"PrimeData",category:"Custom Implementation",type:"Project",budget:9800,budgetSource:"Recovered",billableHours:58.5,status:"recovered"},
+  {id:17,name:"QuickPulse Workflow Build",company:"QuickPulse",category:"Custom Implementation",type:"Project",budget:14500,budgetSource:"HubSpot",billableHours:88,status:"confirmed"},
+  {id:18,name:"RedRock Retainer",company:"RedRock Ventures",category:"Retainer",type:"Retainer",budget:72000,budgetSource:"Teamwork",billableHours:410.48,status:"confirmed"},
+  {id:19,name:"Stellar Onboarding",company:"Stellar Inc",category:"Multi Hub Onboarding",type:"Project",budget:26000,budgetSource:"Teamwork",billableHours:155,status:"confirmed"},
+  {id:20,name:"TerraFirm Data Migration",company:"TerraFirm",category:"Custom Implementation",type:"Project",budget:8530,budgetSource:"Recovered",billableHours:52,status:"recovered"},
+  {id:21,name:"UltraVibe Support Hours",company:"UltraVibe",category:"Bank of Hours",type:"Bank of Hours",budget:null,budgetSource:"Missing",billableHours:45,status:"missing"},
+  {id:22,name:"VortexMedia Campaign Setup",company:"VortexMedia",category:"Custom Implementation",type:"Project",budget:null,budgetSource:"Missing",billableHours:62,status:"missing"},
+  {id:23,name:"Wavelength HubSpot Audit",company:"Wavelength",category:"Custom Implementation",type:"Project",budget:null,budgetSource:"Missing",billableHours:28,status:"missing"},
+  {id:24,name:"Xenith Training Day",company:"Xenith",category:"Training",type:"Project",budget:null,budgetSource:"Missing",billableHours:12,status:"missing"},
+  {id:25,name:"Pinnacle Ops Hub",company:"Pinnacle Group",category:"Custom Implementation",type:"Project",budget:49000,budgetSource:"Teamwork",billableHours:290,status:"confirmed"},
+  {id:26,name:"Summit PSO Advisory",company:"Summit Corp",category:"PSO",type:"PSO",budget:18000,budgetSource:"Teamwork",billableHours:55,status:"confirmed"},
+  {id:27,name:"Atlas CRM Overhaul",company:"Atlas Industries",category:"Custom Implementation",type:"Project",budget:62000,budgetSource:"Teamwork",billableHours:310,status:"confirmed"},
+  {id:28,name:"Forge Marketing Automation",company:"Forge Digital",category:"Multi Hub Onboarding",type:"Project",budget:38000,budgetSource:"HubSpot",billableHours:245,status:"confirmed"},
+  {id:29,name:"Nimbus Training Series",company:"Nimbus Tech",category:"Training",type:"Project",budget:4200,budgetSource:"Recovered",billableHours:28,status:"recovered"},
+  {id:30,name:"Vertex Integration Sprint",company:"Vertex Solutions",category:"Custom Implementation",type:"Project",budget:9500,budgetSource:"Teamwork",billableHours:42,status:"confirmed"},
+];
+
+/* ═══════════════════════════════════════════
+   UTILITIES
+   ═══════════════════════════════════════════ */
+const fGBP=v=>v==null?'\u2014':'\u00a3'+Math.round(v).toLocaleString('en-GB');
+const fGBP2=v=>v==null?'\u2014':'\u00a3'+v.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g,',');
+const fPct=v=>(v*100).toFixed(0)+'%';
+const median=arr=>{const s=[...arr].sort((a,b)=>a-b);const m=Math.floor(s.length/2);return s.length%2?s[m]:(s[m-1]+s[m])/2;};
+const stdDev=arr=>{const m=arr.reduce((a,b)=>a+b,0)/arr.length;return Math.sqrt(arr.reduce((s,v)=>s+(v-m)**2,0)/arr.length);};
+const catColor=c=>CAT_COLORS[c]||'#D4D4D4';
+
+/* ═══════════════════════════════════════════
+   GOOGLE SHEETS LOADER
+   ═══════════════════════════════════════════ */
+async function loadSheetData(){
+  try{
+    const r=await fetch(SHEET_URL);
+    if(!r.ok) throw new Error(r.status);
+    const csv=await r.text();
+    if(!window.Papa) throw new Error('PapaParse not loaded');
+    const {data}=Papa.parse(csv,{header:true,skipEmptyLines:true});
+    return data.filter(row=>row['Project Name']||row['Project ID']).map((row,i)=>{
+      const budget=parseFloat((row['Budget (\u00a3)']||'').replace(/[^\d.]/g,''))||null;
+      const hrs=parseFloat(row['Billable Hrs'])||0;
+      const src=row['Budget Source']||'Missing';
+      let status='confirmed';
+      if(!budget) status='missing';
+      else if(src.toLowerCase().includes('recover')||src.toLowerCase().includes('manual')) status='recovered';
+      const rag=(row['RAG']||'').toLowerCase();
+      if(rag==='red') status='missing'; else if(rag==='amber') status='recovered';
+      return {
+        id:i+1, name:row['Project Name']||'Unknown', company:row['Company']||'',
+        category:row['Category']||'Other', type:row['Type']||'Project',
+        budget, budgetSource:src, billableHours:hrs, status,
+        notes:row['Notes']||'', completed:row['Completed']||'',
+      };
+    });
+  }catch(e){
+    console.warn('Sheet load failed:',e);
+    return null;
+  }
+}
+
+/* ═══════════════════════════════════════════
+   FADE-IN HOOK
+   ═══════════════════════════════════════════ */
+function useFade(){
+  const ref=useRef();
+  useEffect(()=>{
+    const el=ref.current; if(!el) return;
+    const obs=new IntersectionObserver(([e])=>{if(e.isIntersecting){e.target.classList.add('visible');obs.unobserve(e.target);}},{threshold:0.1});
+    obs.observe(el);
+    return ()=>obs.disconnect();
+  },[]);
+  return ref;
+}
+
+/* ═══════════════════════════════════════════
+   SMALL COMPONENTS
+   ═══════════════════════════════════════════ */
+function Tip({text}){
+  return <span className="tip-t relative inline-flex ml-1 cursor-help">
+    <svg className="w-4 h-4 text-gray-400 hover:text-sy-black" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+    <span className="tip-b absolute z-50 bottom-full left-1/2 -translate-x-1/2 mb-2 w-72 p-3 text-xs text-white bg-sy-black rounded-lg shadow-lg leading-relaxed">{text}<span className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-sy-black"/></span>
+  </span>;
+}
+
+function Badge({status}){
+  const s={confirmed:'bg-green-100 text-green-800',recovered:'bg-amber-100 text-amber-800',missing:'bg-red-100 text-red-800',flagged:'bg-purple-100 text-purple-800'};
+  return <span className={"inline-flex px-2 py-0.5 rounded-full text-xs font-medium "+(s[status]||s.missing)}>{status}</span>;
+}
+
+function CatPill({name,active,onClick}){
+  return <button onClick={onClick} className={"cat-pill px-3 py-1.5 rounded-full text-xs font-medium border "+(active?"bg-sy-black text-white border-sy-black":"bg-white text-gray-600 border-gray-200 hover:border-gray-400")}>{name}</button>;
+}
+
+/* ═══════════════════════════════════════════
+   SVG BAR CHART (simple)
+   ═══════════════════════════════════════════ */
+function BarChart({data}){
+  const max=Math.max(...data.map(d=>d.value),1);
+  return <div className="flex items-end justify-center gap-6 pt-4" style={{height:240}}>
+    {data.map((d,i)=>{const pct=max>0?(d.value/max)*100:0;return(
+      <div key={i} className="flex flex-col items-center flex-1 max-w-[120px]">
+        <div className="text-xs font-semibold text-gray-600 mb-1">{fGBP(d.value)}</div>
+        <div className="w-full flex items-end" style={{height:180}}>
+          <div className={"w-full rounded-t-lg transition-all duration-300 "+(d.hl?"bg-sy-yellow border-2 border-sy-black":"bg-sy-black")} style={{height:pct+'%'}}/>
+        </div>
+        <div className="text-sm font-semibold mt-2 text-gray-700 text-center">{d.label}</div>
+      </div>
+    );})}
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   SVG HISTOGRAM (Deep Dive)
+   ═══════════════════════════════════════════ */
+function Histogram({projects,standardRate}){
+  const valid=projects.filter(p=>p.budget>0&&p.billableHours>2);
+  const rates=valid.map(p=>p.budget/p.billableHours);
+  if(rates.length===0) return <div className="text-center text-gray-400 py-12">No data for histogram</div>;
+  const med=median(rates), mean=rates.reduce((a,b)=>a+b,0)/rates.length;
+  const buckets=RATE_BANDS.map(b=>{
+    const inBand=valid.filter(p=>{const r=p.budget/p.billableHours;return r>=b.min&&r<b.max;});
+    return{...b,hours:inBand.reduce((s,p)=>s+p.billableHours,0),count:inBand.length,budget:inBand.reduce((s,p)=>s+p.budget,0),names:inBand.map(p=>p.name)};
+  });
+  const maxH=Math.max(...buckets.map(b=>b.hours),1);
+  const W=700,H=320,PL=60,PR=20,PT=30,PB=50,pw=W-PL-PR,ph=H-PT-PB;
+  const bw=pw/buckets.length-8;
+  const [hover,setHover]=useState(null);
+  // Reference line positions
+  const rateToX=r=>{for(let i=0;i<RATE_BANDS.length;i++){const b=RATE_BANDS[i];if(r>=b.min&&r<b.max){const frac=(r-b.min)/(b.max===Infinity?100:b.max-b.min);return PL+i*(pw/buckets.length)+frac*(pw/buckets.length);}}return PL+pw;};
+
+  return <div className="relative">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{minWidth:500}}>
+      {/* Y axis labels */}
+      {[0,.25,.5,.75,1].map(f=>{const y=PT+ph*(1-f);return <g key={f}><line x1={PL} y1={y} x2={PL+pw} y2={y} stroke="#eee" strokeWidth={1}/><text x={PL-8} y={y+4} textAnchor="end" fontSize={10} fill="#999">{Math.round(maxH*f)}</text></g>;})}
+      <text x={PL-40} y={PT+ph/2} textAnchor="middle" fontSize={10} fill="#999" transform={`rotate(-90,${PL-40},${PT+ph/2})`}>Hours</text>
+      {/* Bars */}
+      {buckets.map((b,i)=>{
+        const x=PL+i*(pw/buckets.length)+4;
+        const bh=(b.hours/maxH)*ph;
+        const y=PT+ph-bh;
+        const belowMed=((b.min+Math.min(b.max,300))/2)<med;
+        return <g key={i} onMouseEnter={()=>setHover(i)} onMouseLeave={()=>setHover(null)} style={{cursor:'pointer'}}>
+          <rect x={x} y={y} width={bw} height={bh} rx={4} fill={belowMed?'#F4845F':'#7BC47F'} opacity={hover===i?.9:.7}/>
+          <text x={x+bw/2} y={PT+ph+16} textAnchor="middle" fontSize={10} fill="#666">{b.label}</text>
+          <text x={x+bw/2} y={y-4} textAnchor="middle" fontSize={9} fill="#666">{b.hours>0?Math.round(b.hours):''}</text>
+        </g>;
+      })}
+      {/* Reference lines */}
+      {[{val:med,color:'#010103',dash:'6,3',lbl:'Median: \u00a3'+Math.round(med)},{val:mean,color:'#C5A600',dash:'',lbl:'Mean: \u00a3'+Math.round(mean)},{val:standardRate,color:'#6B9FD4',dash:'3,3',lbl:'Standard: \u00a3'+standardRate}].map((l,i)=>{
+        const x=rateToX(l.val);
+        return <g key={i}><line x1={x} y1={PT} x2={x} y2={PT+ph} stroke={l.color} strokeWidth={1.5} strokeDasharray={l.dash}/><text x={x} y={PT-4} textAnchor="middle" fontSize={9} fill={l.color} fontWeight={600}>{l.lbl}</text></g>;
+      })}
+    </svg>
+    {/* Tooltip */}
+    {hover!==null&&buckets[hover].hours>0&&(
+      <div className="absolute top-2 right-2 bg-white border rounded-lg shadow-lg p-3 text-xs max-w-[220px] z-10">
+        <div className="font-bold mb-1">{buckets[hover].label}/hr</div>
+        <div>{buckets[hover].count} projects</div>
+        <div>{Math.round(buckets[hover].hours)} billable hours</div>
+        <div>{fGBP(buckets[hover].budget)} budget</div>
+        <div className="mt-1 text-gray-500 truncate">{buckets[hover].names.slice(0,3).join(', ')}{buckets[hover].names.length>3?'...':''}</div>
+      </div>
+    )}
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   SVG SCATTER PLOT (Deep Dive)
+   ═══════════════════════════════════════════ */
+function ScatterPlot({projects,standardRate}){
+  const valid=projects.filter(p=>p.budget>0&&p.billableHours>2);
+  if(valid.length===0) return <div className="text-center text-gray-400 py-12">No data for scatter plot</div>;
+  const maxH=Math.max(...valid.map(p=>p.billableHours))*1.1;
+  const maxB=Math.max(...valid.map(p=>p.budget))*1.1;
+  const W=700,H=400,PL=70,PR=20,PT=20,PB=50;
+  const pw=W-PL-PR,ph=H-PT-PB;
+  const sx=v=>PL+(v/maxH)*pw, sy=v=>PT+ph-(v/maxB)*ph;
+  const [hover,setHover]=useState(null);
+  // Reference line: budget = standardRate * hours
+  const lineEndH=Math.min(maxH,maxB/standardRate);
+  const lineEndB=lineEndH*standardRate;
+
+  return <div className="relative">
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full" style={{minWidth:500}}>
+      {/* Grid */}
+      {[0,.25,.5,.75,1].map(f=><g key={f}>
+        <line x1={PL} y1={PT+ph*f} x2={PL+pw} y2={PT+ph*f} stroke="#f0f0f0"/>
+        <text x={PL-8} y={PT+ph*f+4} textAnchor="end" fontSize={9} fill="#999">{fGBP(maxB*(1-f))}</text>
+      </g>)}
+      {[0,.25,.5,.75,1].map(f=><text key={f} x={PL+pw*f} y={H-8} textAnchor="middle" fontSize={9} fill="#999">{Math.round(maxH*f)}h</text>)}
+      <text x={PL+pw/2} y={H} textAnchor="middle" fontSize={10} fill="#666">Billable Hours</text>
+      <text x={12} y={PT+ph/2} textAnchor="middle" fontSize={10} fill="#666" transform={`rotate(-90,12,${PT+ph/2})`}>Budget (\u00a3)</text>
+      {/* Reference line */}
+      <line x1={sx(0)} y1={sy(0)} x2={sx(lineEndH)} y2={sy(lineEndB)} stroke="#DAEAFF" strokeWidth={2} strokeDasharray="6,4"/>
+      <text x={sx(lineEndH)+4} y={sy(lineEndB)-4} fontSize={9} fill="#6B9FD4">\u00a3{standardRate}/hr line</text>
+      {/* Dots */}
+      {valid.map((p,i)=>{
+        const cx=sx(p.billableHours),cy=sy(p.budget);
+        const above=p.budget/p.billableHours>=standardRate;
+        return <circle key={i} cx={cx} cy={cy} r={hover===i?7:5} fill={catColor(p.category)} stroke={above?'#7BC47F':'#F4845F'} strokeWidth={2} opacity={hover===i?1:.7}
+          onMouseEnter={()=>setHover(i)} onMouseLeave={()=>setHover(null)} style={{cursor:'pointer'}}/>;
+      })}
+    </svg>
+    {hover!==null&&(()=>{const p=valid[hover];return(
+      <div className="absolute top-2 right-2 bg-white border rounded-lg shadow-lg p-3 text-xs z-10 max-w-[220px]">
+        <div className="font-bold">{p.name}</div>
+        <div className="text-gray-500">{p.company}</div>
+        <div className="mt-1">{fGBP(p.budget)} / {p.billableHours.toFixed(1)}h</div>
+        <div className="font-semibold">{fGBP2(p.budget/p.billableHours)}/hr</div>
+        <div className="mt-1 text-gray-500">{p.category}</div>
+      </div>
+    );})()}
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   CATEGORY BAR CHART (Deep Dive)
+   ═══════════════════════════════════════════ */
+function CategoryChart({projects,avgRate}){
+  const valid=projects.filter(p=>p.budget>0&&p.billableHours>0);
+  const cats={};
+  valid.forEach(p=>{if(!cats[p.category])cats[p.category]={budget:0,hours:0,count:0};cats[p.category].budget+=p.budget;cats[p.category].hours+=p.billableHours;cats[p.category].count++;});
+  const data=Object.entries(cats).map(([name,v])=>({name,rate:v.budget/v.hours,hours:v.hours,count:v.count})).sort((a,b)=>b.rate-a.rate);
+  if(data.length===0) return null;
+  const maxRate=Math.max(...data.map(d=>d.rate),avgRate)*1.15;
+
+  return <div className="space-y-2">
+    {data.map((d,i)=>{const pct=(d.rate/maxRate)*100;return(
+      <div key={i} className="flex items-center gap-3">
+        <div className="w-44 text-xs font-medium text-right truncate">{d.name}</div>
+        <div className="flex-1 bg-gray-100 rounded-full h-7 relative overflow-hidden">
+          <div className="h-full rounded-full flex items-center px-2 transition-all duration-500" style={{width:pct+'%',background:catColor(d.name)}}>
+            <span className="text-xs font-bold text-sy-black whitespace-nowrap">\u00a3{Math.round(d.rate)}/hr</span>
+          </div>
+          {/* Average line */}
+          <div className="absolute top-0 bottom-0 border-l-2 border-dashed border-gray-500" style={{left:(avgRate/maxRate)*100+'%'}}/>
+        </div>
+        <div className="w-20 text-xs text-gray-500 text-right">{Math.round(d.hours)}h ({d.count})</div>
+      </div>
+    );})}
+    <div className="text-xs text-gray-400 text-center mt-2">Dashed line = portfolio average (\u00a3{Math.round(avgRate)}/hr)</div>
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   NAV + HEADER
+   ═══════════════════════════════════════════ */
+function Nav({tab,setTab}){
+  const tabs=[{id:'explain',label:'Explain'},{id:'engine',label:'Revenue Engine'},{id:'deep',label:'Deep Dive'},{id:'data',label:'Data'}];
+  return <header className="sticky top-0 z-40 bg-sy-black shadow-lg">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="flex items-center justify-between h-14">
+        <div className="flex items-center gap-2">
+          <span className="text-white font-display text-xl font-bold tracking-widest">SILOY</span>
+          <span className="text-gray-500 text-xs hidden sm:inline">|</span>
+          <span className="text-gray-400 text-xs hidden sm:inline">BBD Boom</span>
+        </div>
+        <div className="flex gap-1">
+          {tabs.map(t=><button key={t.id} onClick={()=>setTab(t.id)}
+            className={"px-3 py-1.5 rounded-full text-sm font-medium transition-all "+(tab===t.id?"bg-sy-yellow text-sy-black":"text-gray-400 hover:text-white")}>{t.label}</button>)}
+        </div>
+      </div>
+    </div>
+  </header>;
+}
+
+/* ═══════════════════════════════════════════
+   TAB 1: EXPLAIN
+   ═══════════════════════════════════════════ */
+function ExplainTab(){
+  const f1=useFade(),f2=useFade(),f3=useFade(),f4=useFade(),f5=useFade();
+  return <div>
+    {/* HERO - Revenue Formula */}
+    <section className="bg-sy-black text-white py-16 px-4">
+      <div className="max-w-5xl mx-auto text-center">
+        <h1 className="font-display text-4xl md:text-5xl font-bold mb-4">How Agency Revenue Actually Works</h1>
+        <p className="text-gray-400 text-lg mb-10 font-light">The four variables that determine everything</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 max-w-4xl mx-auto mb-8">
+          {[{v:'\u00a3176',l:'What we earn per hour',sub:'Effective Rate'},{v:'11',l:'People doing client work',sub:'Billable People'},{v:'1,762',l:'Hours available per person',sub:'Available Hours'},{v:'75%',l:'Time spent on clients',sub:'Utilisation Rate'}].map((c,i)=>
+            <div key={i} className="bg-white/5 border border-white/10 rounded-xl p-5">
+              <div className="text-3xl md:text-4xl font-bold text-sy-yellow font-body">{c.v}</div>
+              <div className="text-sm text-gray-400 mt-1">{c.l}</div>
+              <div className="text-xs text-gray-600 mt-2 uppercase tracking-wider">{c.sub}</div>
+            </div>
+          )}
+        </div>
+        <div className="flex items-center justify-center gap-3 text-2xl md:text-3xl text-gray-500 flex-wrap">
+          <span className="text-sy-yellow font-bold">\u00a3176</span><span>\u00d7</span>
+          <span className="text-sy-yellow font-bold">11</span><span>\u00d7</span>
+          <span className="text-sy-yellow font-bold">1,762</span><span>\u00d7</span>
+          <span className="text-sy-yellow font-bold">75%</span><span>=</span>
+          <span className="text-white font-extrabold text-4xl md:text-5xl">\u00a32.57M</span>
+        </div>
+        <p className="text-gray-500 text-sm mt-4">Annual revenue from billable work</p>
+      </div>
+    </section>
+
+    {/* FOUR VARIABLE CARDS */}
+    <section ref={f1} className="fade-sec bg-sy-beige py-14 px-4">
+      <div className="max-w-5xl mx-auto">
+        <h2 className="font-display text-3xl font-bold text-center mb-8">The Four Variables</h2>
+        <div className="grid md:grid-cols-2 gap-5">
+          {[
+            {icon:'\u00a3',title:'Effective Rate',desc:'What we actually earn per hour of work. Always lower than our charge-out rate because of discounts, overruns, and scope creep.',range:'Typical: \u00a3140\u2013\u00a3200/hr',current:'Our current: \u00a3176/hr',bg:'bg-sy-yellow/30'},
+            {icon:'\u263A',title:'Billable People',desc:'Team members whose time gets charged to client projects \u2014 consultants, developers, PMs.',range:'',current:'Our current: 11 people',bg:'bg-sy-blue/40'},
+            {icon:'\u231A',title:'Utilisation Rate',desc:'The % of working time spent on client projects. The rest is meetings, training, admin, bench time.',range:'Target: 70\u201380% | Agency avg: 65\u201375%',current:'',bg:'bg-sy-green/40'},
+            {icon:'\u2197',title:'Standard Billable Rate',desc:'Our headline charge-out rate \u2014 the "sticker price" in proposals. The gap between this and effective rate is where value leaks.',range:'',current:'Our standard: \u00a3200/hr',bg:'bg-white'},
+          ].map((c,i)=><div key={i} className={"rounded-xl p-6 border border-gray-200 "+c.bg}>
+            <div className="text-2xl mb-2">{c.icon}</div>
+            <h3 className="font-display text-xl font-bold mb-2">{c.title}</h3>
+            <p className="text-gray-600 text-sm leading-relaxed mb-3">{c.desc}</p>
+            {c.range&&<p className="text-xs text-gray-500">{c.range}</p>}
+            {c.current&&<p className="text-xs font-semibold text-sy-black">{c.current}</p>}
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    {/* WATERFALL: Why Effective Rate != Billable Rate */}
+    <section ref={f2} className="fade-sec bg-white py-14 px-4">
+      <div className="max-w-3xl mx-auto">
+        <h2 className="font-display text-3xl font-bold text-center mb-3">Why Effective Rate \u2260 Billable Rate</h2>
+        <p className="text-gray-500 text-center mb-8">Where the value leaks out, hour by hour</p>
+        <div className="space-y-2 mb-6">
+          {[
+            {label:'Standard Rate',val:200,delta:null,color:'bg-sy-black text-white'},
+            {label:'Discounts given in sales',val:192,delta:-8,color:'bg-coral/20'},
+            {label:'Scope creep (extra work)',val:186,delta:-6,color:'bg-coral/30'},
+            {label:'Fixed-price overruns',val:181,delta:-5,color:'bg-coral/40'},
+            {label:'Non-billable project time',val:176,delta:-5,color:'bg-coral/50'},
+          ].map((r,i)=>{const pct=(r.val/200)*100;return(
+            <div key={i} className="flex items-center gap-3">
+              <div className="w-52 text-sm text-right font-medium">{r.label}</div>
+              <div className="flex-1 h-10 bg-gray-100 rounded-lg relative">
+                <div className={"h-full rounded-lg flex items-center px-3 transition-all duration-700 "+r.color} style={{width:pct+'%'}}>
+                  <span className="text-sm font-bold whitespace-nowrap">\u00a3{r.val}/hr</span>
+                </div>
+              </div>
+              {r.delta&&<div className="w-12 text-xs text-coral font-semibold">{r.delta>0?'+':''}{r.delta}</div>}
+            </div>
+          );})}
+        </div>
+        <div className="bg-sy-yellow/30 border border-sy-yellow rounded-xl p-5 text-center">
+          <div className="text-sm text-gray-600 mb-1">Rate Efficiency</div>
+          <div className="text-4xl font-bold font-display">88%</div>
+          <div className="text-sm text-gray-500 mt-1">For every \u00a31 we charge, we earn 88p</div>
+        </div>
+        <p className="text-xs text-gray-400 text-center mt-4">The exact breakdown varies by project \u2014 what matters is that the gap exists and every percentage point costs real money.</p>
+      </div>
+    </section>
+
+    {/* WHAT YOU CAN CONTROL */}
+    <section ref={f3} className="fade-sec bg-sy-green/30 py-14 px-4">
+      <div className="max-w-5xl mx-auto">
+        <h2 className="font-display text-3xl font-bold text-center mb-8">What You Can Control</h2>
+        <div className="grid md:grid-cols-3 gap-5">
+          {[
+            {action:'Improve scoping accuracy',effect:'Reduce overruns',result:'Higher effective rate'},
+            {action:'Reduce discounting',effect:'Charge closer to standard',result:'Higher effective rate'},
+            {action:'Better resource planning',effect:'Higher utilisation',result:'More billable hours'},
+          ].map((c,i)=><div key={i} className="bg-white rounded-xl p-6 border border-gray-200 text-center">
+            <div className="font-semibold text-sy-black mb-2">{c.action}</div>
+            <div className="text-gray-400 text-xs mb-2">\u2193</div>
+            <div className="text-sm text-gray-600 mb-2">{c.effect}</div>
+            <div className="text-gray-400 text-xs mb-2">\u2193</div>
+            <div className="bg-sy-green/50 rounded-lg px-3 py-2 text-sm font-bold text-green-800">{c.result}</div>
+          </div>)}
+        </div>
+      </div>
+    </section>
+
+    {/* GLOSSARY */}
+    <section ref={f4} className="fade-sec bg-sy-beige py-14 px-4">
+      <div className="max-w-4xl mx-auto">
+        <h2 className="font-display text-3xl font-bold text-center mb-8">Glossary: How to Read These Numbers</h2>
+        <div className="grid md:grid-cols-2 gap-4">
+          {[
+            {term:'Effective Rate',def:'What we actually earn per hour of billable work. Calculated by dividing total project budgets by total billable hours logged. Usually LOWER than charge-out rate because of discounts, scope creep, and overruns.'},
+            {term:'Standard Billable Rate',def:'Our headline charge-out rate to clients (\u00a3200/hr). The gap between this and effective rate represents value leakage.'},
+            {term:'Rate Efficiency',def:'Effective Rate \u00f7 Standard Billable Rate. If 88%, we earn 88p for every \u00a31 quoted. The gap is caused by discounts, overruns, and scope creep.'},
+            {term:'Utilisation Rate',def:'The % of available working time spent on billable client work. 75% is a typical target. The remaining 25% covers meetings, training, admin, holidays, sick leave.'},
+            {term:'Billable People',def:'Team members whose time is charged to client projects. Does not include purely internal roles (finance, HR, etc).'},
+            {term:'Annual Available Hours',def:'47 weeks \u00d7 37.5 hrs = 1,762.5 hours per person per year. Accounts for 5 weeks of holidays and bank holidays.'},
+            {term:'Revenue Formula',def:'Effective Rate \u00d7 Billable People \u00d7 Available Hours \u00d7 Utilisation Rate = Annual Revenue from billable work.'},
+            {term:'Project Budget',def:'The total value allocated to a project. Comes from Teamwork, HubSpot deal data, or manual entry. Used to calculate effective rate.'},
+            {term:'Budget Source',def:'Where the budget figure came from: Teamwork (time tracking), HubSpot (deal value), Recovered (cross-referenced), or Manual (hand-entered).'},
+          ].map((g,i)=><div key={i} className="bg-white rounded-xl p-5 border">
+            <div className="font-bold text-sm mb-1">{g.term}</div>
+            <div className="text-xs text-gray-600 leading-relaxed">{g.def}</div>
+          </div>)}
+        </div>
+      </div>
+    </section>
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   TAB 2: REVENUE ENGINE
+   ═══════════════════════════════════════════ */
+function EngineTab({sliders,setSliders,onSave,filteredRate,filterCount,totalCount}){
+  const {effectiveRate:er,billablePeople:bp,utilisationRate:ur,standardBillableRate:sbr}=sliders;
+  const DEF={er:176.43,bp:11,ur:.75,sbr:200};
+  const bh=bp*AVAIL*ur, annual=bh*er, monthly=annual/12, eff=er/sbr;
+  const bBh=DEF.bp*AVAIL*DEF.ur, bAnn=bBh*DEF.er, bMon=bAnn/12, bEff=DEF.er/DEF.sbr;
+  const chart=[{label:'60%',value:Math.round(bp*AVAIL*.6*er),hl:Math.abs(ur-.6)<.01},{label:'75%',value:Math.round(bp*AVAIL*.75*er),hl:Math.abs(ur-.75)<.01},{label:'80%',value:Math.round(bp*AVAIL*.8*er),hl:Math.abs(ur-.8)<.01}];
+  const [sn,setSn]=useState('');const [showS,setShowS]=useState(false);
+  const doSave=()=>{if(sn.trim()){onSave({name:sn.trim(),effectiveRate:er,billablePeople:bp,utilisationRate:ur,standardBillableRate:sbr,annualRevenue:annual,monthlyRevenue:monthly,rateEfficiency:eff});setSn('');setShowS(false);}};
+
+  // Flash component
+  function OCard({title,value,sub,baseline,isPct,tip}){
+    const [fl,setFl]=useState('');const pv=useRef(value);
+    useEffect(()=>{if(pv.current!==value){setFl(value>pv.current?'flash-g':'flash-r');const t=setTimeout(()=>setFl(''),600);pv.current=value;return()=>clearTimeout(t);}},[value]);
+    return <div className={"bg-white rounded-xl p-6 border "+fl}>
+      <div className="flex items-center mb-1"><span className="text-xs font-semibold uppercase tracking-wider text-gray-500">{title}</span>{tip&&<Tip text={tip}/>}</div>
+      <div className="text-3xl lg:text-4xl font-extrabold text-sy-black">{isPct?fPct(value):fGBP(value)}</div>
+      {sub&&<div className="text-sm text-gray-500 mt-1">{sub}</div>}
+      {baseline!=null&&value!==baseline&&<div className={"text-xs font-medium mt-2 "+(value>baseline?'text-green-600':'text-coral')}>{value>baseline?'+':''}{isPct?((value-baseline)*100).toFixed(1)+'pp':fGBP(value-baseline)} vs baseline</div>}
+    </div>;
+  }
+
+  return <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+      <div>
+        <h2 className="font-display text-2xl font-bold">Revenue Engine</h2>
+        <p className="text-gray-500 text-sm mt-1">
+          Adjust sliders to model scenarios.
+          {filterCount<totalCount&&<span className="ml-2 text-xs bg-sy-yellow/50 px-2 py-0.5 rounded-full">Rate based on {filterCount} filtered projects</span>}
+        </p>
+      </div>
+      {showS?<div className="flex items-center gap-2">
+        <input type="text" value={sn} onChange={e=>setSn(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')doSave();}} placeholder="Scenario name..." className="border rounded-lg px-3 py-2 text-sm" autoFocus/>
+        <button onClick={doSave} className="bg-sy-black text-white px-4 py-2 rounded-lg text-sm font-medium">Save</button>
+        <button onClick={()=>setShowS(false)} className="text-gray-400 text-sm">Cancel</button>
+      </div>:
+      <button onClick={()=>setShowS(true)} className="bg-sy-black text-sy-yellow px-4 py-2 rounded-lg text-sm font-medium hover:bg-gray-800">Save Scenario</button>}
+    </div>
+
+    {/* Sliders */}
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+      {[
+        {label:'Effective Rate',tip:'What we actually earn per hour of billable work.',value:er,min:100,max:250,step:1,fmt:v=>'\u00a3'+v.toFixed(0),unit:'/hr',set:v=>setSliders(s=>({...s,effectiveRate:v}))},
+        {label:'Billable People',tip:'Team members whose time is charged to client projects.',value:bp,min:5,max:20,step:1,fmt:v=>String(v),unit:'',set:v=>setSliders(s=>({...s,billablePeople:v}))},
+        {label:'Utilisation Rate',tip:'% of available working time on billable client work.',value:ur*100,min:40,max:95,step:1,fmt:v=>v+'%',unit:'',set:v=>setSliders(s=>({...s,utilisationRate:v/100}))},
+        {label:'Billable Rate',tip:'Our headline charge-out rate to clients.',value:sbr,min:150,max:300,step:5,fmt:v=>'\u00a3'+v,unit:'/hr',set:v=>setSliders(s=>({...s,standardBillableRate:v}))},
+      ].map((s,i)=><div key={i} className="bg-white rounded-xl p-5 border hover:shadow-md transition-shadow">
+        <div className="flex items-center mb-1"><span className="text-xs font-semibold uppercase tracking-wider text-gray-500">{s.label}</span><Tip text={s.tip}/></div>
+        <div className="text-3xl font-bold text-sy-black mb-3">{s.fmt(s.value)}{s.unit&&<span className="text-base font-normal text-gray-400 ml-1">{s.unit}</span>}</div>
+        <input type="range" min={s.min} max={s.max} step={s.step} value={s.value} onChange={e=>s.set(parseFloat(e.target.value))} className="w-full"/>
+        <div className="flex justify-between text-xs text-gray-400 mt-1"><span>{s.fmt(s.min)}</span><span>{s.fmt(s.max)}</span></div>
+      </div>)}
+    </div>
+
+    {/* Outputs */}
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+      <OCard title="Annual Revenue" value={annual} sub={bh.toFixed(0)+' billable hrs \u00d7 \u00a3'+er.toFixed(0)+'/hr'} baseline={bAnn}/>
+      <OCard title="Monthly Revenue" value={monthly} sub="Annual \u00f7 12" baseline={bMon}/>
+      <OCard title="Rate Efficiency" value={eff} isPct sub={eff<1?'For every \u00a31 charged, we collect '+(eff*100).toFixed(0)+'p':'Earning above standard rate'} baseline={bEff} tip="Effective Rate \u00f7 Standard Billable Rate."/>
+    </div>
+
+    {/* Chart */}
+    <div className="bg-white rounded-xl p-6 border mb-6">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-2">Revenue at Different Utilisation Rates <span className="font-normal normal-case text-gray-400 ml-2">({bp} people at \u00a3{er.toFixed(0)}/hr)</span></h3>
+      <BarChart data={chart}/>
+    </div>
+
+    {/* Insight */}
+    <div className="bg-sy-yellow/20 border border-sy-yellow rounded-xl p-5">
+      <div className="font-semibold text-sm mb-1">Why is the Effective Rate lower than the Billable Rate?</div>
+      <div className="text-sm text-gray-600 leading-relaxed">The gap between \u00a3{sbr}/hr (charged) and \u00a3{er.toFixed(0)}/hr (earned) is caused by scope creep, discounts, and overruns. Closing the gap by just \u00a310/hr adds <strong>{fGBP(10*bp*AVAIL*ur)}</strong> to annual revenue.</div>
+    </div>
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   TAB 3: DEEP DIVE
+   ═══════════════════════════════════════════ */
+function DeepTab({projects,standardRate}){
+  const valid=projects.filter(p=>p.budget>0&&p.billableHours>2);
+  const rates=valid.map(p=>p.budget/p.billableHours);
+  const meanR=rates.length?rates.reduce((a,b)=>a+b,0)/rates.length:0;
+  const medR=rates.length?median(rates):0;
+  const sd=rates.length?stdDev(rates):0;
+  const belowStd=valid.filter(p=>(p.budget/p.billableHours)<standardRate);
+  const pctBelowStd=valid.length?(belowStd.reduce((s,p)=>s+p.billableHours,0)/valid.reduce((s,p)=>s+p.billableHours,0)):0;
+  const belowMed=valid.filter(p=>(p.budget/p.billableHours)<medR);
+  const pctBelowMed=valid.length?(belowMed.reduce((s,p)=>s+p.billableHours,0)/valid.reduce((s,p)=>s+p.billableHours,0)):0;
+  const sorted=[...valid].sort((a,b)=>(b.budget/b.billableHours)-(a.budget/a.billableHours));
+  const top5=sorted.slice(0,5), bot5=sorted.slice(-5).reverse();
+
+  return <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="mb-6">
+      <h2 className="font-display text-2xl font-bold">Deep Dive</h2>
+      <p className="text-gray-500 text-sm mt-1">Showing {valid.length} of {projects.length} projects with budget and hours data</p>
+    </div>
+
+    {/* Rate Distribution Histogram */}
+    <div className="bg-white rounded-xl p-6 border mb-6">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-4">Rate Distribution \u2014 Where Are the Hours?</h3>
+      <Histogram projects={projects} standardRate={standardRate}/>
+      <div className="flex justify-center gap-6 mt-3 text-xs text-gray-500">
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded" style={{background:'#F4845F'}}/> Below median</span>
+        <span className="flex items-center gap-1"><span className="w-3 h-3 rounded" style={{background:'#7BC47F'}}/> At/above median</span>
+      </div>
+    </div>
+
+    {/* Category Breakdown */}
+    <div className="bg-white rounded-xl p-6 border mb-6">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-4">Effective Rate by Category</h3>
+      <CategoryChart projects={projects} avgRate={meanR}/>
+    </div>
+
+    {/* Summary Stats */}
+    <div className="bg-sy-beige rounded-xl p-6 mb-6">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-4">Summary Statistics</h3>
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        {[
+          {l:'Mean Rate',v:'\u00a3'+Math.round(meanR)+'/hr'},
+          {l:'Median Rate',v:'\u00a3'+Math.round(medR)+'/hr'},
+          {l:'Highest Rate',v:sorted[0]?'\u00a3'+Math.round(sorted[0].budget/sorted[0].billableHours)+'/hr':'\u2014',sub:sorted[0]?.name},
+          {l:'Lowest Rate',v:sorted.length?'\u00a3'+Math.round(sorted[sorted.length-1].budget/sorted[sorted.length-1].billableHours)+'/hr':'\u2014',sub:sorted[sorted.length-1]?.name},
+          {l:'Std Deviation',v:'\u00a3'+Math.round(sd)},
+          {l:'% Hrs Below Standard',v:fPct(pctBelowStd)},
+          {l:'% Hrs Below Median',v:fPct(pctBelowMed)},
+        ].map((s,i)=><div key={i} className="bg-white rounded-lg p-3 border">
+          <div className="text-xs text-gray-500 uppercase tracking-wide">{s.l}</div>
+          <div className="text-lg font-bold mt-1">{s.v}</div>
+          {s.sub&&<div className="text-xs text-gray-400 truncate mt-0.5">{s.sub}</div>}
+        </div>)}
+      </div>
+    </div>
+
+    {/* Top & Bottom */}
+    <div className="grid md:grid-cols-2 gap-6 mb-6">
+      {[{title:'Top 5 by Effective Rate',data:top5,hdr:'bg-sy-green/50'},{title:'Bottom 5 by Effective Rate',data:bot5,hdr:'bg-coral/20'}].map((tbl,ti)=>
+        <div key={ti} className="bg-white rounded-xl border overflow-hidden">
+          <div className={"px-4 py-3 font-semibold text-sm "+tbl.hdr}>{tbl.title}</div>
+          <table className="w-full text-xs">
+            <thead><tr className="border-b"><th className="px-3 py-2 text-left">Project</th><th className="px-3 py-2 text-left">Company</th><th className="px-3 py-2 text-right">Rate</th><th className="px-3 py-2 text-right">Hours</th><th className="px-3 py-2 text-right">Budget</th></tr></thead>
+            <tbody>{tbl.data.map((p,i)=><tr key={i} className="border-b border-gray-50">
+              <td className="px-3 py-2 font-medium truncate max-w-[140px]">{p.name}</td>
+              <td className="px-3 py-2 text-gray-500">{p.company}</td>
+              <td className="px-3 py-2 text-right font-semibold">{fGBP2(p.budget/p.billableHours)}</td>
+              <td className="px-3 py-2 text-right">{p.billableHours.toFixed(1)}</td>
+              <td className="px-3 py-2 text-right">{fGBP(p.budget)}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      )}
+    </div>
+
+    {/* Scatter Plot */}
+    <div className="bg-white rounded-xl p-6 border">
+      <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-4">Hours vs Budget \u2014 Above or Below the Line?</h3>
+      <p className="text-xs text-gray-400 mb-4">Projects above the dashed line earn more than \u00a3{standardRate}/hr. Below = value leakage.</p>
+      <ScatterPlot projects={projects} standardRate={standardRate}/>
+    </div>
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   TAB 4: DATA
+   ═══════════════════════════════════════════ */
+function DataTab({projects,setProjects,filters,setFilters,overrides,setOverrides,flags,setFlags,dataSource,lastRefresh,onRefresh}){
+  const [sortF,setSortF]=useState('name');
+  const [sortD,setSortD]=useState('asc');
+  const [editId,setEditId]=useState(null);
+  const [editVal,setEditVal]=useState('');
+
+  const allCats=useMemo(()=>[...new Set(projects.map(p=>p.category))].sort(),[projects]);
+  const allTypes=useMemo(()=>[...new Set(projects.map(p=>p.type))].sort(),[projects]);
+  const allSources=useMemo(()=>[...new Set(projects.map(p=>p.budgetSource))].sort(),[projects]);
+
+  // Apply overrides + flags to display
+  const display=useMemo(()=>projects.map(p=>({
+    ...p,
+    budget:overrides[p.id]!=null?overrides[p.id]:p.budget,
+    budgetSource:overrides[p.id]!=null?'Manual':p.budgetSource,
+    flagged:!!flags[p.id],
+  })),[projects,overrides,flags]);
+
+  // Apply filters
+  const filtered=useMemo(()=>{
+    let r=display;
+    if(filters.categories.length) r=r.filter(p=>filters.categories.includes(p.category));
+    if(filters.types.length) r=r.filter(p=>filters.types.includes(p.type));
+    if(filters.sources.length) r=r.filter(p=>filters.sources.includes(p.budgetSource));
+    r.sort((a,b)=>{
+      let av=sortF==='effectiveRate'?(a.budget&&a.billableHours?a.budget/a.billableHours:0):a[sortF];
+      let bv=sortF==='effectiveRate'?(b.budget&&b.billableHours?b.budget/b.billableHours:0):b[sortF];
+      if(av==null)return 1;if(bv==null)return-1;
+      if(typeof av==='string')return sortD==='asc'?av.localeCompare(bv):bv.localeCompare(av);
+      return sortD==='asc'?av-bv:bv-av;
+    });
+    return r;
+  },[display,filters,sortF,sortD]);
+
+  const totals=useMemo(()=>{
+    const wb=filtered.filter(p=>p.budget!=null);
+    const tb=wb.reduce((s,p)=>s+p.budget,0);
+    const th=filtered.reduce((s,p)=>s+p.billableHours,0);
+    return{budget:tb,hours:th,rate:th>0?tb/th:0,count:filtered.length};
+  },[filtered]);
+
+  const doSort=f=>{if(sortF===f)setSortD(d=>d==='asc'?'desc':'asc');else{setSortF(f);setSortD('asc');}};
+  const saveBudget=id=>{const v=parseFloat(editVal);if(!isNaN(v)&&v>=0)setOverrides(prev=>({...prev,[id]:v}));setEditId(null);};
+  const toggleFlag=id=>setFlags(prev=>({...prev,[id]:!prev[id]}));
+  const toggleFilter=(key,val)=>setFilters(prev=>{const arr=prev[key];return{...prev,[key]:arr.includes(val)?arr.filter(v=>v!==val):[...arr,val]};});
+
+  const exportCSV=()=>{
+    const header=['Project','Company','Category','Type','Budget','Source','Hours','Eff Rate','Status'];
+    const rows=filtered.map(p=>[p.name,p.company,p.category,p.type,p.budget||'',p.budgetSource,p.billableHours,p.budget&&p.billableHours?(p.budget/p.billableHours).toFixed(2):'',p.status]);
+    const csv=[header,...rows].map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+    const blob=new Blob([csv],{type:'text/csv'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='revenue-data.csv';a.click();
+  };
+
+  return <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
+      <div>
+        <h2 className="font-display text-2xl font-bold">Data Validator</h2>
+        <p className="text-gray-500 text-sm mt-1">
+          Showing {filtered.length} of {projects.length} projects
+          {dataSource==='sheets'&&<span className="ml-2 text-xs bg-sy-green/50 px-2 py-0.5 rounded-full">Live from Google Sheets</span>}
+          {dataSource==='fallback'&&<span className="ml-2 text-xs bg-sy-yellow/50 px-2 py-0.5 rounded-full">Sample data</span>}
+          {lastRefresh&&<span className="ml-2 text-xs text-gray-400">Refreshed {lastRefresh.toLocaleTimeString()}</span>}
+        </p>
+      </div>
+      <div className="flex gap-2">
+        <button onClick={onRefresh} className="bg-sy-blue px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-blue-200 transition-colors">Refresh Data</button>
+        <button onClick={exportCSV} className="bg-sy-beige px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-gray-300 transition-colors">Export CSV</button>
+      </div>
+    </div>
+
+    {/* Filter pills */}
+    <div className="space-y-2 mb-4">
+      <div className="flex flex-wrap gap-1.5 items-center">
+        <span className="text-xs text-gray-500 w-16">Category:</span>
+        {allCats.map(c=><CatPill key={c} name={c} active={filters.categories.includes(c)} onClick={()=>toggleFilter('categories',c)}/>)}
+      </div>
+      <div className="flex flex-wrap gap-1.5 items-center">
+        <span className="text-xs text-gray-500 w-16">Type:</span>
+        {allTypes.map(t=><CatPill key={t} name={t} active={filters.types.includes(t)} onClick={()=>toggleFilter('types',t)}/>)}
+      </div>
+      <div className="flex flex-wrap gap-1.5 items-center">
+        <span className="text-xs text-gray-500 w-16">Source:</span>
+        {allSources.map(s=><CatPill key={s} name={s} active={filters.sources.includes(s)} onClick={()=>toggleFilter('sources',s)}/>)}
+      </div>
+      {(filters.categories.length||filters.types.length||filters.sources.length)?
+        <button onClick={()=>setFilters({categories:[],types:[],sources:[]})} className="text-xs text-coral hover:underline">Clear all filters</button>:null}
+    </div>
+
+    {/* Table */}
+    <div className="bg-white rounded-xl border overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="bg-gray-50 border-b">
+            {[['name','Project'],['company','Company'],['category','Category'],['budget','Budget'],['budgetSource','Source'],['billableHours','Hours'],['effectiveRate','Eff. Rate'],['status','Status']].map(([f,l])=>
+              <th key={f} onClick={()=>doSort(f)} className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase cursor-pointer hover:bg-gray-100 select-none">
+                {l}<span className="ml-1 text-gray-300">{sortF===f?(sortD==='asc'?'\u2191':'\u2193'):'\u2195'}</span>
+              </th>)}
+            <th className="px-4 py-3 text-xs font-semibold text-gray-600 uppercase">Actions</th>
+          </tr></thead>
+          <tbody className="divide-y divide-gray-100">
+            {filtered.map(p=>{
+              const er=p.budget&&p.billableHours?p.budget/p.billableHours:null;
+              return <tr key={p.id} className={"hover:bg-gray-50 "+(p.flagged?'bg-purple-50':'')}>
+                <td className="px-4 py-2.5 font-medium text-gray-900 max-w-[200px] truncate">{p.name}</td>
+                <td className="px-4 py-2.5 text-gray-600">{p.company}</td>
+                <td className="px-4 py-2.5"><span className="text-xs px-2 py-0.5 rounded-full" style={{background:catColor(p.category)}}>{p.category}</span></td>
+                <td className="px-4 py-2.5">
+                  {editId===p.id?<div className="flex items-center gap-1">
+                    <span className="text-gray-400">\u00a3</span>
+                    <input type="number" value={editVal} onChange={e=>setEditVal(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')saveBudget(p.id);if(e.key==='Escape')setEditId(null);}} className="w-24 border rounded px-2 py-1 text-sm" autoFocus/>
+                    <button onClick={()=>saveBudget(p.id)} className="text-green-600 text-xs">Save</button>
+                  </div>:
+                  <span onClick={()=>{setEditId(p.id);setEditVal(p.budget!=null?String(p.budget):'');}} className="cursor-pointer hover:text-sy-black">
+                    {p.budget!=null?fGBP(p.budget):<span className="text-red-400 italic">Missing</span>}
+                  </span>}
+                </td>
+                <td className="px-4 py-2.5 text-xs text-gray-500">{p.budgetSource}</td>
+                <td className="px-4 py-2.5">{p.billableHours.toFixed(1)}</td>
+                <td className="px-4 py-2.5">{er!=null?<span className={"font-medium "+(er<150?'text-coral':er<180?'text-amber-600':'text-green-600')}>{fGBP2(er)}</span>:<span className="text-gray-300">\u2014</span>}</td>
+                <td className="px-4 py-2.5"><Badge status={p.flagged?'flagged':p.status}/></td>
+                <td className="px-4 py-2.5">
+                  <button onClick={()=>toggleFlag(p.id)} className={"text-xs font-medium px-2 py-1 rounded "+(p.flagged?'bg-purple-100 text-purple-700':'bg-gray-100 text-gray-500 hover:bg-red-50 hover:text-red-600')}>{p.flagged?'Unflag':'Flag'}</button>
+                </td>
+              </tr>;
+            })}
+          </tbody>
+          <tfoot><tr className="bg-sy-black text-white font-semibold">
+            <td className="px-4 py-3">Totals ({totals.count})</td><td/><td/>
+            <td className="px-4 py-3">{fGBP(totals.budget)}</td><td/>
+            <td className="px-4 py-3">{totals.hours.toFixed(1)}</td>
+            <td className="px-4 py-3">{fGBP2(totals.rate)}/hr</td><td/><td/>
+          </tr></tfoot>
+        </table>
+      </div>
+    </div>
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   SCENARIO COMPARISON (within Engine tab)
+   ═══════════════════════════════════════════ */
+function Scenarios({scenarios,onDelete,setTab}){
+  if(!scenarios.length) return null;
+  const maxR=Math.max(...scenarios.map(s=>s.annualRevenue));
+  const base=scenarios[0];
+  const rows=[
+    {l:'Effective Rate',k:'effectiveRate',f:v=>'\u00a3'+v.toFixed(0)+'/hr'},
+    {l:'Billable People',k:'billablePeople',f:v=>String(v)},
+    {l:'Utilisation',k:'utilisationRate',f:v=>(v*100).toFixed(0)+'%'},
+    {l:'Billable Rate',k:'standardBillableRate',f:v=>'\u00a3'+v+'/hr'},
+    {l:'Annual Revenue',k:'annualRevenue',f:fGBP,hl:true},
+    {l:'Monthly Revenue',k:'monthlyRevenue',f:fGBP},
+    {l:'Rate Efficiency',k:'rateEfficiency',f:v=>(v*100).toFixed(1)+'%'},
+  ];
+  return <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-8">
+    <h3 className="font-display text-xl font-bold mb-4">Saved Scenarios</h3>
+    <div className="bg-white rounded-xl border overflow-hidden mb-6">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="bg-gray-50 border-b">
+            <th className="px-5 py-3 text-left text-xs font-semibold text-gray-500 uppercase w-40">Metric</th>
+            {scenarios.slice(0,4).map((s,i)=><th key={i} className={"px-5 py-3 text-center text-xs font-semibold uppercase min-w-[160px] "+(s.annualRevenue===maxR?'bg-sy-green/30':'')}>
+              {s.name}{s.annualRevenue===maxR&&' \u2713'}
+              <button onClick={()=>onDelete(i)} className="block mx-auto text-xs text-gray-400 hover:text-coral mt-0.5 font-normal normal-case">Remove</button>
+            </th>)}
+          </tr></thead>
+          <tbody className="divide-y divide-gray-100">
+            {rows.map(r=><tr key={r.k} className={r.hl?'bg-gray-50':''}>
+              <td className={"px-5 py-2.5 font-medium text-gray-700 "+(r.hl?'font-bold':'')}>{r.l}</td>
+              {scenarios.slice(0,4).map((s,i)=>{
+                const delta=i>0&&(r.k==='annualRevenue'||r.k==='monthlyRevenue')?s[r.k]-base[r.k]:null;
+                return <td key={i} className={"px-5 py-2.5 text-center "+(r.hl?'font-bold text-lg':'')+(s.annualRevenue===maxR?' bg-sy-green/30':'')}>
+                  {r.f(s[r.k])}
+                  {delta!=null&&<div className={"text-xs font-medium "+(delta>0?'text-green-600':'text-coral')}>{delta>0?'+':''}{fGBP(delta)}</div>}
+                </td>;
+              })}
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div className="bg-white rounded-xl p-6 border">
+      <BarChart data={scenarios.slice(0,4).map(s=>({label:s.name,value:Math.round(s.annualRevenue),hl:s.annualRevenue===maxR}))}/>
+    </div>
+  </div>;
+}
+
+/* ═══════════════════════════════════════════
+   FOOTER
+   ═══════════════════════════════════════════ */
+function Footer(){
+  return <footer className="bg-sy-black text-white py-10 mt-12">
+    <div className="max-w-5xl mx-auto px-4 text-center">
+      <p className="font-display text-lg font-light italic text-gray-400 mb-3">Explore your possibilities of tomorrow, today</p>
+      <p className="text-xs text-gray-600">Prepared by BBD Boom \u2014 HubSpot Elite Solutions Partner (Siloy Group)</p>
+      <p className="text-xs text-gray-700 mt-2">Powered by Teamwork + HubSpot data</p>
+    </div>
+  </footer>;
+}
+
+/* ═══════════════════════════════════════════
+   MAIN APP
+   ═══════════════════════════════════════════ */
+function App(){
+  const [tab,setTab]=useState('explain');
+  const [projects,setProjects]=useState(SAMPLE);
+  const [dataSource,setDataSource]=useState('loading');
+  const [lastRefresh,setLastRefresh]=useState(null);
+  const [filters,setFilters]=useState({categories:[],types:[],sources:[]});
+  const [overrides,setOverrides]=useState(()=>{try{return JSON.parse(localStorage.getItem('sy_overrides'))||{};}catch{return{};}});
+  const [flags,setFlags]=useState(()=>{try{return JSON.parse(localStorage.getItem('sy_flags'))||{};}catch{return{};}});
+  const [sliders,setSliders]=useState({effectiveRate:176.43,billablePeople:11,utilisationRate:.75,standardBillableRate:200});
+  const [scenarios,setScenarios]=useState(()=>{try{return JSON.parse(localStorage.getItem('sy_scenarios'))||[];}catch{return[];}});
+
+  // Persist to localStorage
+  useEffect(()=>{localStorage.setItem('sy_overrides',JSON.stringify(overrides));},[overrides]);
+  useEffect(()=>{localStorage.setItem('sy_flags',JSON.stringify(flags));},[flags]);
+  useEffect(()=>{localStorage.setItem('sy_scenarios',JSON.stringify(scenarios));},[scenarios]);
+
+  // Load from Google Sheets on mount
+  const loadData=useCallback(async()=>{
+    setDataSource('loading');
+    const d=await loadSheetData();
+    if(d&&d.length>0){setProjects(d);setDataSource('sheets');}
+    else{setProjects(SAMPLE);setDataSource('fallback');}
+    setLastRefresh(new Date());
+  },[]);
+  useEffect(()=>{loadData();},[loadData]);
+
+  // Apply overrides for derived data
+  const projectsWithOverrides=useMemo(()=>projects.map(p=>({
+    ...p, budget:overrides[p.id]!=null?overrides[p.id]:p.budget,
+  })),[projects,overrides]);
+
+  // Filtered projects (for cross-tab data flow)
+  const filteredProjects=useMemo(()=>{
+    let r=projectsWithOverrides;
+    if(filters.categories.length) r=r.filter(p=>filters.categories.includes(p.category));
+    if(filters.types.length) r=r.filter(p=>filters.types.includes(p.type));
+    if(filters.sources.length) r=r.filter(p=>filters.sources.includes(p.budgetSource));
+    return r;
+  },[projectsWithOverrides,filters]);
+
+  // Calculate filtered effective rate for Revenue Engine
+  const filteredRate=useMemo(()=>{
+    const wb=filteredProjects.filter(p=>p.budget>0&&p.billableHours>0);
+    const tb=wb.reduce((s,p)=>s+p.budget,0);
+    const th=wb.reduce((s,p)=>s+p.billableHours,0);
+    return th>0?tb/th:176.43;
+  },[filteredProjects]);
+
+  // Update effective rate slider when filters change
+  useEffect(()=>{
+    setSliders(s=>({...s,effectiveRate:Math.round(filteredRate)}));
+  },[filteredRate]);
+
+  const saveSc=sc=>setScenarios(prev=>[...prev,sc].slice(-4));
+  const delSc=i=>setScenarios(prev=>prev.filter((_,idx)=>idx!==i));
+
+  return <div className="min-h-screen flex flex-col">
+    <Nav tab={tab} setTab={setTab}/>
+    <main className="flex-1">
+      {tab==='explain'&&<ExplainTab/>}
+      {tab==='engine'&&<>
+        <EngineTab sliders={sliders} setSliders={setSliders} onSave={saveSc} filteredRate={filteredRate} filterCount={filteredProjects.length} totalCount={projects.length}/>
+        <Scenarios scenarios={scenarios} onDelete={delSc} setTab={setTab}/>
+      </>}
+      {tab==='deep'&&<DeepTab projects={filteredProjects} standardRate={sliders.standardBillableRate}/>}
+      {tab==='data'&&<DataTab projects={projects} setProjects={setProjects} filters={filters} setFilters={setFilters} overrides={overrides} setOverrides={setOverrides} flags={flags} setFlags={setFlags} dataSource={dataSource} lastRefresh={lastRefresh} onRefresh={loadData}/>}
+    </main>
+    <Footer/>
+  </div>;
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
