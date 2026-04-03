@@ -695,10 +695,11 @@ function DataTab({projects,setProjects,filters,setFilters,overrides,setOverrides
   },[display,filters,sortF,sortD]);
 
   const totals=useMemo(()=>{
-    const wb=filtered.filter(p=>p.budget!=null);
+    const wb=filtered.filter(p=>p.budget!=null&&p.billableHours>0);
     const tb=wb.reduce((s,p)=>s+p.budget,0);
-    const th=filtered.reduce((s,p)=>s+p.billableHours,0);
-    return{budget:tb,hours:th,rate:th>0?tb/th:0,count:filtered.length};
+    const wh=wb.reduce((s,p)=>s+p.billableHours,0); // hours from projects WITH budgets (for weighted avg)
+    const allH=filtered.reduce((s,p)=>s+p.billableHours,0); // all hours
+    return{budget:tb,hours:allH,weightedHours:wh,rate:wh>0?tb/wh:0,count:filtered.length};
   },[filtered]);
 
   const doSort=f=>{if(sortF===f)setSortD(d=>d==='asc'?'desc':'asc');else{setSortF(f);setSortD('asc');}};
@@ -791,7 +792,7 @@ function DataTab({projects,setProjects,filters,setFilters,overrides,setOverrides
             <td className="px-4 py-3">Totals ({totals.count})</td><td/><td/>
             <td className="px-4 py-3">{fGBP(totals.budget)}</td><td/>
             <td className="px-4 py-3">{totals.hours.toFixed(1)}</td>
-            <td className="px-4 py-3">{fGBP2(totals.rate)}/hr</td><td/><td/>
+            <td className="px-4 py-3"><span className="text-sy-yellow">{fGBP2(totals.rate)}/hr</span><br/><span className="text-xs font-normal text-gray-400">weighted avg</span></td><td/><td/>
           </tr></tfoot>
         </table>
       </div>
