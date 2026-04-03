@@ -49,8 +49,8 @@ const {useState,useEffect,useRef,useMemo,useCallback} = React;
    CONSTANTS
    ═══════════════════════════════════════════ */
 const WEEKS=47, HPW=37.5, AVAIL=WEEKS*HPW; // 1762.5
-// Native Google Sheet (converted from .xlsx). Publish via File > Share > Publish to web > CSV
-const SHEET_URL='https://docs.google.com/spreadsheets/d/158U9GXmZreZcQMbk-4WfV98vIMse9ucnRlqzLB5lD08/pub?output=csv&gid=0';
+// Native Google Sheet — export?format=csv works when sheet is shared (anyone with link)
+const SHEET_URL='https://docs.google.com/spreadsheets/d/158U9GXmZreZcQMbk-4WfV98vIMse9ucnRlqzLB5lD08/export?format=csv';
 
 const RATE_BANDS=[
   {min:0,max:50,label:'\u00a30-50'},{min:50,max:100,label:'\u00a350-100'},
@@ -119,22 +119,37 @@ async function loadSheetData(){
     const r=await fetch(SHEET_URL);
     if(!r.ok) throw new Error(r.status);
     const csv=await r.text();
+    // Guard: if Google returned HTML instead of CSV, bail
+    if(csv.trim().startsWith('<!DOCTYPE') || csv.trim().startsWith('<html')) throw new Error('Got HTML, not CSV');
     if(!window.Papa) throw new Error('PapaParse not loaded');
     const {data}=Papa.parse(csv,{header:true,skipEmptyLines:true});
+    // Columns: Project ID, Project Name, Company, Category, Completed,
+    // Original Budget (£), Budget Source, Recovered Budget (£), Recovery Source,
+    // Confidence, Working Budget (£), Billable Hrs, Billable Rate,
+    // Effective Rate (£/hr), Type, Notes
     return data.filter(row=>row['Project Name']||row['Project ID']).map((row,i)=>{
-      const budget=parseFloat((row['Budget (\u00a3)']||'').replace(/[^\d.]/g,''))||null;
+      const parseMoney=s=>parseFloat((s||'').replace(/[£,\s]/g,''))||null;
+      const workingBudget=parseMoney(row['Working Budget (£)']);
+      const originalBudget=parseMoney(row['Original Budget (£)']);
+      const recoveredBudget=parseMoney(row['Recovered Budget (£)']);
+      const budget=workingBudget||originalBudget||recoveredBudget||null;
       const hrs=parseFloat(row['Billable Hrs'])||0;
       const src=row['Budget Source']||'Missing';
+      const confidence=(row['Confidence']||'').toLowerCase();
       let status='confirmed';
       if(!budget) status='missing';
-      else if(src.toLowerCase().includes('recover')||src.toLowerCase().includes('manual')) status='recovered';
-      const rag=(row['RAG']||'').toLowerCase();
-      if(rag==='red') status='missing'; else if(rag==='amber') status='recovered';
+      else if(src.toLowerCase().includes('manual')) status='missing';
+      else if(confidence.includes('recover')||src.toLowerCase().includes('recover')) status='recovered';
+      else if(confidence==='confirmed'||budget) status='confirmed';
       return {
-        id:i+1, name:row['Project Name']||'Unknown', company:row['Company']||'',
-        category:row['Category']||'Other', type:row['Type']||'Project',
+        id:parseInt(row['Project ID'])||i+1,
+        name:row['Project Name']||'Unknown',
+        company:row['Company']||'',
+        category:row['Category']||'Other',
+        type:row['Type']||'Project',
         budget, budgetSource:src, billableHours:hrs, status,
-        notes:row['Notes']||'', completed:row['Completed']||'',
+        notes:row['Notes']||'',
+        completed:row['Completed']||'',
       };
     });
   }catch(e){
