@@ -50,8 +50,8 @@ const {useState,useEffect,useRef,useMemo,useCallback} = React;
    ═══════════════════════════════════════════ */
 const WEEKS=47, HPW=37.5, AVAIL=WEEKS*HPW; // 1762.5
 const ANNUAL_TARGET=2130000; // £2,130,000 annual revenue target
-// Native Google Sheet — export?format=csv works when sheet is shared (anyone with link)
-const SHEET_URL='https://docs.google.com/spreadsheets/d/1ySM2QaYlRnyWHV5hhIC-EsoPM_o-IVNqqZWDPq0_BWE/export?format=csv&gid=0';
+// Native Google Sheet — gviz/tq endpoint works reliably for public sheets
+const SHEET_URL='https://docs.google.com/spreadsheets/d/12z2nTzofpJHl_Sy8A_8nHMJ03wZkyIvm0P8B1GyTjcw/gviz/tq?tqx=out:csv&sheet=Updated%20-%20All%20projects';
 
 const RATE_BANDS=[
   {min:0,max:50,label:'£0-50'},{min:50,max:100,label:'£50-100'},
